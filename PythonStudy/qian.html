@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能问答系统</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .chat-box {
+            height: 400px;
+            border: 1px solid #ddd;
+            padding: 20px;
+            overflow-y: auto;
+            margin-bottom: 20px;
+            border-radius: 5px;
+            background: #fafafa;
+        }
+        .message {
+            margin: 10px 0;
+            padding: 15px;
+            border-radius: 10px;
+            max-width: 80%;
+        }
+        .user {
+            background: #e3f2fd;
+            margin-left: auto;
+            text-align: right;
+        }
+        .bot {
+            background: #f0f0f0;
+            margin-right: auto;
+        }
+        .input-area {
+            display: flex;
+            gap: 10px;
+        }
+        input {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 25px;
+            font-size: 16px;
+            outline: none;
+        }
+        input:focus {
+            border-color: #007bff;
+        }
+        button {
+            padding: 12px 30px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .loading {
+            opacity: 0.7;
+            font-style: italic;
+        }
+        .error {
+            background: #f8d7da !important;
+            color: #721c24;
+        }
+        .status-bar {
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            font-size: 0.9em;
+        }
+        .status-connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status-disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 智能问答系统</h1>
+
+        <div id="status-bar" class="status-bar status-disconnected">
+            🔴 后端服务未连接
+        </div>
+
+        <div class="chat-box" id="chat-box">
+            <div class="message bot">
+                <strong>AI:</strong> 您好！我可以帮您查询招聘投递数据。正在检查后端连接...
+            </div>
+        </div>
+
+        <div class="input-area">
+            <input type="text" id="question-input" placeholder="输入您的问题..." onkeypress="handleKeyPress(event)">
+            <button id="send-button" onclick="askQuestion()">发送</button>
+        </div>
+
+        <div style="margin-top: 20px; font-size: 0.9em; color: #666;">
+            <p>💡 示例问题：</p>
+            <button onclick="setExample('南京投递了哪些公司？')" style="margin: 2px; padding: 5px 10px; font-size: 0.8em;">南京的公司</button>
+            <button onclick="setExample('中国联通投递了哪些地点？')" style="margin: 2px; padding: 5px 10px; font-size: 0.8em;">联通的地点</button>
+            <button onclick="setExample('一共投了多少家公司？')" style="margin: 2px; padding: 5px 10px; font-size: 0.8em;">统计总数</button>
+        </div>
+    </div>
+
+    <script>
+        // 配置
+        const API_BASE_URL = 'http://localhost:8000';
+        let isConnected = false;
+
+        // DOM元素
+        const chatBox = document.getElementById('chat-box');
+        const questionInput = document.getElementById('question-input');
+        const sendButton = document.getElementById('send-button');
+        const statusBar = document.getElementById('status-bar');
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            checkConnection();
+            questionInput.focus();
+        });
+
+        // 检查后端连接
+        async function checkConnection() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/health`, {
+                    method: 'GET',
+                    timeout: 5000
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    updateStatus('connected', `🟢 后端服务已连接 (${data.status})`);
+                    isConnected = true;
+                } else {
+                    throw new Error(`状态: ${response.status}`);
+                }
+            } catch (error) {
+                updateStatus('disconnected', `🔴 后端服务连接失败: ${error.message}`);
+                isConnected = false;
+
+                // 添加详细错误信息
+                addMessage(`❌ 无法连接到后端服务。请确保：<br>
+                1. 后端服务正在运行 (python backend.py)<br>
+                2. 服务地址: ${API_BASE_URL}<br>
+                3. 端口 8000 未被占用`, false, 'error');
+            }
+        }
+
+        // 更新状态栏
+        function updateStatus(status, message) {
+            statusBar.className = `status-bar status-${status}`;
+            statusBar.innerHTML = message;
+        }
+
+        // 设置示例问题
+        function setExample(question) {
+            questionInput.value = question;
+            questionInput.focus();
+        }
+
+        // 处理按键
+        function handleKeyPress(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                askQuestion();
+            }
+        }
+
+        // 提问函数
+        async function askQuestion() {
+            const question = questionInput.value.trim();
+            if (!question) return;
+
+            if (!isConnected) {
+                addMessage('❌ 请先确保后端服务已启动再提问', false, 'error');
+                return;
+            }
+
+            // 禁用输入
+            questionInput.disabled = true;
+            sendButton.disabled = true;
+            questionInput.value = '';
+
+            // 添加用户消息
+            addMessage(question, true);
+
+            // 显示加载状态
+            const loadingId = addMessage('思考中...', false, 'loading');
+
+            try {
+                console.log('发送请求到:', `${API_BASE_URL}/api/ask`);
+
+                const response = await fetch(`${API_BASE_URL}/api/ask`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ question: question })
+                });
+
+                console.log('响应状态:', response.status);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP错误: ${response.status} ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                console.log('响应数据:', data);
+
+                // 移除加载消息
+                removeMessage(loadingId);
+
+                if (data.success) {
+                    addMessage(data.answer, false);
+                } else {
+                    addMessage(`错误: ${data.error}`, false, 'error');
+                }
+
+            } catch (error) {
+                console.error('请求失败:', error);
+                removeMessage(loadingId);
+
+                let errorMessage = `网络错误: ${error.message}`;
+
+                if (error.name === 'TypeError' && error.message.includes('Failed to fetch')) {
+                    errorMessage = '❌ 无法连接到后端服务。请检查：<br>' +
+                                 '1. 后端服务是否运行 (python backend.py)<br>' +
+                                 '2. 浏览器控制台是否有CORS错误<br>' +
+                                 '3. 防火墙或网络设置';
+                }
+
+                addMessage(errorMessage, false, 'error');
+
+                // 重新检查连接状态
+                checkConnection();
+            } finally {
+                // 重新启用输入
+                questionInput.disabled = false;
+                sendButton.disabled = false;
+                questionInput.focus();
+            }
+        }
+
+        // 添加消息
+        function addMessage(content, isUser, type = '') {
+            const messageDiv = document.createElement('div');
+            const messageId = 'msg-' + Date.now();
+
+            messageDiv.id = messageId;
+            messageDiv.className = `message ${isUser ? 'user' : 'bot'} ${type}`;
+
+            const prefix = isUser ? '你' : 'AI';
+            messageDiv.innerHTML = `<strong>${prefix}:</strong> ${content}`;
+
+            chatBox.appendChild(messageDiv);
+            chatBox.scrollTop = chatBox.scrollHeight;
+
+            return messageId;
+        }
+
+        // 移除消息
+        function removeMessage(messageId) {
+            const element = document.getElementById(messageId);
+            if (element && element.classList.contains('loading')) {
+                element.remove();
+            }
+        }
+
+        // 手动重新连接
+        window.reconnect = function() {
+            addMessage('🔄 尝试重新连接后端服务...', false);
+            checkConnection();
+        };
+    </script>
+</body>
+</html>
